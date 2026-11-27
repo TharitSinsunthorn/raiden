@@ -52,6 +52,7 @@ import numpy as np
 from tqdm import tqdm
 
 from raiden._config import CAMERA_CONFIG
+from raiden._tcp import hand_eye_to_tcp
 from raiden.camera_config import CameraConfig
 
 _SEQUENCE_NAME = "0000"
@@ -663,11 +664,7 @@ def _build_lowdim(
             and robot_ts is not None
             and ref_ts is not None
         ):
-            T_cam2ee = np.eye(4, dtype=np.float32)
-            T_cam2ee[:3, :3] = np.array(he["rotation_matrix"], dtype=np.float32)
-            T_cam2ee[:3, 3] = np.array(
-                he["translation_vector"], dtype=np.float32
-            ).flatten()
+            T_cam2ee = hand_eye_to_tcp(he).astype(np.float32)
             if flip:
                 T_cam2ee = T_cam2ee @ _R_FLIP_180
 

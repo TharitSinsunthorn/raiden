@@ -68,8 +68,10 @@ class CalibrationPoseRecorder:
         output_file: str = CALIBRATION_POSES_FILE,
         camera_config_file: str = CAMERA_CONFIG,
         charuco_config: Optional[ChArUcoBoardConfig] = None,
+        follower_gripper: bool = True,
     ):
         self.interface = interface
+        self.follower_gripper = follower_gripper
         self.output_file = Path(output_file)
         self.output_file.parent.mkdir(parents=True, exist_ok=True)
 
@@ -109,6 +111,7 @@ class CalibrationPoseRecorder:
             use_left_leader=self.interface.uses_leaders and has_left,
             use_right_follower=has_right,
             use_left_follower=has_left,
+            follower_gripper=self.follower_gripper,
         )
 
         # Complete setup: check CAN -> init -> home -> grav comp
@@ -476,6 +479,7 @@ def run_calibration_pose_recording(
     output_file: str = CALIBRATION_POSES_FILE,
     camera_config_file: str = CAMERA_CONFIG,
     charuco_config: Optional[ChArUcoBoardConfig] = None,
+    follower_gripper: bool = True,
 ):
     """Main entry point for calibration pose recording"""
     recorder = CalibrationPoseRecorder(
@@ -483,5 +487,6 @@ def run_calibration_pose_recording(
         output_file=output_file,
         camera_config_file=camera_config_file,
         charuco_config=charuco_config,
+        follower_gripper=follower_gripper,
     )
     recorder.run_interactive_recording(min_poses=min_poses)

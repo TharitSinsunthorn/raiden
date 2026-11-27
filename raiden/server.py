@@ -51,6 +51,7 @@ import cv2
 import numpy as np
 from chiral.types import CameraInfo, Observation
 
+from raiden._tcp import hand_eye_to_tcp
 from raiden.camera_config import CameraConfig as RaidenCameraConfig
 from raiden.robot.controller import RobotController
 
@@ -476,9 +477,7 @@ class RaidenPolicyServer(chiral.PolicyServer):
                 # Wrist cameras: load T_cam→ee; extrinsics are dynamic (FK).
                 he: dict = cam_data.get("hand_eye_calibration", {})
                 if he.get("success") and "rotation_matrix" in he:
-                    T = np.eye(4, dtype=np.float64)
-                    T[:3, :3] = np.array(he["rotation_matrix"])
-                    T[:3, 3] = np.array(he["translation_vector"]).flatten()
+                    T = hand_eye_to_tcp(he)
                     if flip:
                         # Calibration was done with raw (upside-down) images.
                         # Right-multiplying by _R_FLIP_180 converts T_cam→ee

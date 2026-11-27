@@ -183,6 +183,9 @@ class RecordCalibrationPosesCommand:
     invert_rotation: bool = False
     """Negate all SpaceMouse rotation axes (spacemouse mode only)"""
 
+    no_gripper: bool = False
+    """Drive followers as 6-DoF arms without the gripper motor (custom/no gripper)"""
+
 
 @dataclass
 class CalibrateCommand:
@@ -211,6 +214,9 @@ class CalibrateCommand:
 
     dictionary: str = "DICT_6X6_250"
     """ArUco dictionary (default: DICT_6X6_250)"""
+
+    no_gripper: bool = False
+    """Drive followers as 6-DoF arms without the gripper motor (custom/no gripper)"""
 
 
 @dataclass
@@ -533,6 +539,7 @@ def main():
                 min_poses=command.min_poses,
                 output_file=command.output_file,
                 camera_config_file=CAMERA_CONFIG,
+                follower_gripper=not command.no_gripper,
             )
 
         elif subcommand == "calibrate":
@@ -557,6 +564,7 @@ def main():
                 poses_file=command.poses_file,
                 output_file=command.output_file,
                 charuco_config=charuco_config,
+                follower_gripper=not command.no_gripper,
             )
             runner.run_calibration(
                 left_wrist_camera_id=_cfg.get_camera_by_role("left_wrist"),

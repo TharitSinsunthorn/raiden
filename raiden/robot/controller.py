@@ -366,6 +366,7 @@ class RobotController:
         use_left_leader: bool = True,
         use_right_follower: bool = True,
         use_left_follower: bool = True,
+        follower_gripper: bool = True,
     ):
         """Initialize robot controller
 
@@ -374,7 +375,12 @@ class RobotController:
             use_left_leader: Initialize left leader arm
             use_right_follower: Initialize right follower arm
             use_left_follower: Initialize left follower arm
+            follower_gripper: If False, followers are driven as 6-DoF arms and
+                the gripper motor is not used (e.g. custom or missing gripper).
         """
+        self.follower_gripper = follower_gripper
+        self._follower_dof = 7 if follower_gripper else 6
+        self._follower_home = FOLLOWER_HOME_POS[: self._follower_dof]
         self.use_right_leader = use_right_leader
         self.use_left_leader = use_left_leader
         self.use_right_follower = use_right_follower
@@ -469,12 +475,15 @@ class RobotController:
             except Exception as exc:
                 errors[name] = exc
 
+        follower_gripper_type = (
+            GripperType.LINEAR_4310 if self.follower_gripper else GripperType.NO_GRIPPER
+        )
         threads = []
         if self.use_right_follower:
             threads.append(
                 threading.Thread(
                     target=_init,
-                    args=("right follower", "can_follower_r", GripperType.LINEAR_4310),
+                    args=("right follower", "can_follower_r", follower_gripper_type),
                     daemon=True,
                 )
             )
@@ -482,7 +491,7 @@ class RobotController:
             threads.append(
                 threading.Thread(
                     target=_init,
-                    args=("left follower", "can_follower_l", GripperType.LINEAR_4310),
+                    args=("left follower", "can_follower_l", follower_gripper_type),
                     daemon=True,
                 )
             )
@@ -519,16 +528,18 @@ class RobotController:
         if errors:
             raise RuntimeError(f"Robot initialization failed: {errors}")
 
+        kp = FOLLOWER_KP[: self._follower_dof]
+        kd = FOLLOWER_KD[: self._follower_dof]
         if self.use_right_follower:
             self.follower_r = results["right follower"]
-            self.follower_r.update_kp_kd(kp=FOLLOWER_KP, kd=FOLLOWER_KD)
-            self.kp_gains["follower_r"] = FOLLOWER_KP.copy()
-            self.kd_gains["follower_r"] = FOLLOWER_KD.copy()
+            self.follower_r.update_kp_kd(kp=kp, kd=kd)
+            self.kp_gains["follower_r"] = kp.copy()
+            self.kd_gains["follower_r"] = kd.copy()
         if self.use_left_follower:
             self.follower_l = results["left follower"]
-            self.follower_l.update_kp_kd(kp=FOLLOWER_KP, kd=FOLLOWER_KD)
-            self.kp_gains["follower_l"] = FOLLOWER_KP.copy()
-            self.kd_gains["follower_l"] = FOLLOWER_KD.copy()
+            self.follower_l.update_kp_kd(kp=kp, kd=kd)
+            self.kp_gains["follower_l"] = kp.copy()
+            self.kd_gains["follower_l"] = kd.copy()
         # The teaching-handle leader arm is lighter than the follower (no heavy
         # gripper), so the default gravity_comp_factor=1.3 over-compensates.
         _LEADER_GRAVITY_COMP_FACTOR = 1.1
@@ -555,8 +566,8 @@ class RobotController:
             self.kd_gains["leader_l"] = self.leader_l._robot._kd.copy()
 
         print("✓ All robots initialized")
-        print(f"  Follower kp: {FOLLOWER_KP}")
-        print(f"  Follower kd: {FOLLOWER_KD}")
+        print(f"  Follower kp: {kp}")
+        print(f"  Follower kd: {kd}")
 
         # Enable gravity compensation mode if requested
         if gravity_comp_mode:
@@ -571,9 +582,13 @@ class RobotController:
         if self.leader_l:
             self.leader_l.update_kp_kd(kp=np.zeros(6), kd=np.zeros(6))
         if self.follower_r:
-            self.follower_r.update_kp_kd(kp=np.zeros(7), kd=np.zeros(7))
+            self.follower_r.update_kp_kd(
+                kp=np.zeros(self._follower_dof), kd=np.zeros(self._follower_dof)
+            )
         if self.follower_l:
-            self.follower_l.update_kp_kd(kp=np.zeros(7), kd=np.zeros(7))
+            self.follower_l.update_kp_kd(
+                kp=np.zeros(self._follower_dof), kd=np.zeros(self._follower_dof)
+            )
 
         print("✓ Gravity compensation mode enabled (robots free to move by hand)")
 
@@ -620,14 +635,14 @@ class RobotController:
                 threads.append(
                     threading.Thread(
                         target=move_to_home,
-                        args=(self.follower_r, FOLLOWER_HOME_POS, "right_follower"),
+                        args=(self.follower_r, self._follower_home, "right_follower"),
                     )
                 )
             if self.follower_l:
                 threads.append(
                     threading.Thread(
                         target=move_to_home,
-                        args=(self.follower_l, FOLLOWER_HOME_POS, "left_follower"),
+                        args=(self.follower_l, self._follower_home, "left_follower"),
                     )
                 )
             if self.leader_r:
@@ -653,10 +668,10 @@ class RobotController:
             # Sequential movement
             if self.follower_r:
                 print("  - Moving right follower...")
-                smooth_move_joints(self.follower_r, FOLLOWER_HOME_POS)
+                smooth_move_joints(self.follower_r, self._follower_home)
             if self.follower_l:
                 print("  - Moving left follower...")
-                smooth_move_joints(self.follower_l, FOLLOWER_HOME_POS)
+                smooth_move_joints(self.follower_l, self._follower_home)
             if self.leader_r:
                 print("  - Moving right leader...")
                 smooth_move_joints(self.leader_r._robot, LEADER_HOME_POS)
@@ -886,7 +901,6 @@ class RobotController:
         hold_leader_pos: Optional[np.ndarray] = None
         hold_follower_pos: Optional[np.ndarray] = None
         was_paused = False
-        follower_gripper_cmd = follower.get_joint_pos()[6]
 
         while not self._teleop_shutdown.is_set():
             try:
@@ -920,8 +934,10 @@ class RobotController:
                 leader.command_joint_pos(leader_pos[:6])
 
                 # Gripper control: map leader encoder (0–1) directly to follower.
-                follower_gripper_cmd = float(np.clip(leader_pos[6], 0.0, 1.0))
-                follower_cmd = np.append(leader_pos[:6], follower_gripper_cmd)
+                follower_cmd = leader_pos[:6]
+                if self.follower_gripper:
+                    follower_gripper_cmd = float(np.clip(leader_pos[6], 0.0, 1.0))
+                    follower_cmd = np.append(follower_cmd, follower_gripper_cmd)
 
                 follower.command_joint_pos(follower_cmd)
                 self._last_commanded_pos[side] = follower_cmd
@@ -1183,7 +1199,6 @@ class RobotController:
         # at the two boundaries: reading from robot and commanding the robot.
         q_full_init = follower.get_joint_pos()
         q_arm = q_full_init[:6][::-1].copy()  # MuJoCo→pyroki
-        gripper = q_full_init[6]
 
         while not self._spacemouse_shutdown.is_set():
             try:
@@ -1206,7 +1221,6 @@ class RobotController:
                     # Re-sync virtual state to actual robot position after pause.
                     q_full_resync = follower.get_joint_pos()
                     q_arm = q_full_resync[:6][::-1].copy()  # MuJoCo→pyroki
-                    gripper = q_full_resync[6]
                 was_paused = False
 
                 # --- read SpaceMouse ---
@@ -1220,9 +1234,6 @@ class RobotController:
                     time.sleep(dt)
                     continue
 
-                # --- gripper (read from robot; not part of IK-tracked state) ---
-                gripper_actual = follower.get_joint_pos()[6]
-
                 T_current = _fk_tcp(q_arm)
                 T_target = spacemouse_to_target_pose(
                     state, T_current, vel_scale, rot_scale, invert_rotation
@@ -1231,19 +1242,21 @@ class RobotController:
                 # --- J-PARSE velocity IK ---
                 q_arm = _ik_step(q_arm, T_target)
 
-                # --- gripper buttons ---
-                gripper = gripper_actual
-                buttons = getattr(state, "buttons", [])
-                if len(buttons) > 0 and buttons[0]:
-                    gripper = max(
-                        0.0, gripper_actual - 0.9 * _GRIPPER_SAFETY_THRESHOLD
-                    )  # close
-                elif len(buttons) > 1 and buttons[1]:
-                    gripper = min(
-                        1.0, gripper_actual + 0.9 * _GRIPPER_SAFETY_THRESHOLD
-                    )  # open
-
-                cmd = np.append(q_arm[::-1], gripper)  # pyroki→MuJoCo
+                cmd = q_arm[::-1].copy()  # pyroki→MuJoCo
+                if self.follower_gripper:
+                    # --- gripper buttons (read from robot; not IK-tracked) ---
+                    gripper_actual = follower.get_joint_pos()[6]
+                    gripper = gripper_actual
+                    buttons = getattr(state, "buttons", [])
+                    if len(buttons) > 0 and buttons[0]:
+                        gripper = max(
+                            0.0, gripper_actual - 0.9 * _GRIPPER_SAFETY_THRESHOLD
+                        )  # close
+                    elif len(buttons) > 1 and buttons[1]:
+                        gripper = min(
+                            1.0, gripper_actual + 0.9 * _GRIPPER_SAFETY_THRESHOLD
+                        )  # open
+                    cmd = np.append(cmd, gripper)
                 follower.command_joint_pos(cmd)
                 self._last_commanded_pos[side] = cmd.copy()
 
@@ -1259,6 +1272,8 @@ class RobotController:
 
     def signal_ready_with_grippers(self) -> None:
         """Close then re-open both follower grippers once to signal system ready."""
+        if not self.follower_gripper:
+            return
         print("  - Signalling ready: closing and opening grippers...")
 
         closed_pos = FOLLOWER_HOME_POS.copy()

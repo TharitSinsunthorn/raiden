@@ -12,6 +12,7 @@ import numpy as np
 from i2rt.robots.kinematics import Kinematics
 
 from raiden._config import CALIBRATION_FILE, CALIBRATION_POSES_FILE, CAMERA_CONFIG
+from raiden._tcp import FLANGE_SITE
 from raiden._xml_paths import get_yam_4310_linear_xml_path as _get_combined_xml_path
 from raiden.calibration.core import (
     CameraCalibrator,
@@ -171,21 +172,20 @@ def compute_forward_kinematics(
         arm: Which arm ("left" or "right")
 
     Returns:
-        4x4 transformation matrix from left arm base to end-effector (grasp_site)
-        All transforms are expressed relative to the left arm base frame.
+        4x4 transform from the left arm base to the flange (link_6).
     """
     global _kinematics_cache
 
     # Initialize kinematics on first call (cached for subsequent calls)
     if _kinematics_cache is None:
-        _kinematics_cache = Kinematics(_get_combined_xml_path(), site_name="grasp_site")
+        _kinematics_cache = Kinematics(_get_combined_xml_path(), site_name=FLANGE_SITE)
 
     # Ensure we have 6 DoF (without gripper)
     assert len(joint_positions) == 6, (
         f"Expected 6 joint positions, got {len(joint_positions)}"
     )
 
-    # Pad to 8 DOF (combined arm+gripper XML); gripper joints don't affect grasp_site
+    # Pad to 8 DOF (combined arm+gripper XML); gripper joints don't affect the flange
     q = np.zeros(8)
     q[:6] = joint_positions
 
@@ -217,8 +217,10 @@ class CalibrationRunner:
         poses_file: str = CALIBRATION_POSES_FILE,
         output_file: str = CALIBRATION_FILE,
         charuco_config: Optional[ChArUcoBoardConfig] = None,
+        follower_gripper: bool = True,
     ):
         self.camera_config_file = camera_config_file
+        self.follower_gripper = follower_gripper
         self.poses_file = poses_file
         self.output_file = output_file
         self._charuco_config_override = charuco_config
@@ -231,6 +233,13 @@ class CalibrationRunner:
         self.robot_controller: Optional[RobotController] = None
         self.cameras: Dict[str, Camera] = {}
         self._move_stop_event = threading.Event()
+
+    @staticmethod
+    def _pose_target(robot, pose_q) -> np.ndarray:
+        """Fit a recorded pose to the robot's DoF (6 arm joints ± gripper)."""
+        current = robot.get_joint_pos()
+        target = np.asarray(pose_q, dtype=np.float64)[: len(current)]
+        return np.concatenate([target, current[len(target) :]])
 
     def load_configuration(self):
         """Load camera config and calibration poses"""
@@ -266,6 +275,7 @@ class CalibrationRunner:
             use_left_leader=False,
             use_right_follower=right_wrist,
             use_left_follower=left_wrist,
+            follower_gripper=self.follower_gripper,
         )
 
         # Check CAN interfaces
@@ -540,7 +550,9 @@ class CalibrationRunner:
             if self.robot_controller:
                 threads = []
                 if self.robot_controller.follower_r and "follower_r" in pose:
-                    target_r = np.array(pose["follower_r"])
+                    target_r = self._pose_target(
+                        self.robot_controller.follower_r, pose["follower_r"]
+                    )
                     threads.append(
                         threading.Thread(
                             target=smooth_move_joints,
@@ -550,7 +562,9 @@ class CalibrationRunner:
                         )
                     )
                 if self.robot_controller.follower_l and "follower_l" in pose:
-                    target_l = np.array(pose["follower_l"])
+                    target_l = self._pose_target(
+                        self.robot_controller.follower_l, pose["follower_l"]
+                    )
                     threads.append(
                         threading.Thread(
                             target=smooth_move_joints,
@@ -633,7 +647,7 @@ class CalibrationRunner:
                                 if _kinematics_cache is None:
                                     _kinematics_cache = Kinematics(
                                         _get_combined_xml_path(),
-                                        site_name="grasp_site",
+                                        site_name=FLANGE_SITE,
                                     )
 
                                 q = np.zeros(8)
@@ -839,6 +853,8 @@ class CalibrationRunner:
                         )
 
                         if hand_eye_result["success"]:
+                            # T_cam→ee is relative to the flange (link_6), not the TCP.
+                            hand_eye_result["ee_frame"] = "flange"
                             camera_result["hand_eye_calibration"] = hand_eye_result
                             print(
                                 f"    ✓ Hand-eye calibration complete (method: {hand_eye_result['method']})"
