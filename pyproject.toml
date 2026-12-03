@@ -52,6 +52,10 @@ docs = [
 [project.scripts]
 rd = "raiden.cli:main"
 
+[tool.uv]
+# ruckig 0.15.3 (pinned by i2rt) is sdist-only and fails to build with scikit-build-core >= 1.0.
+build-constraint-dependencies = ["scikit-build-core<1"]
+
 [tool.uv.sources]
 i2rt = { path = "third_party/i2rt" }
 pyzed = { path = "packages/pyzed-5.2-cp311-cp311-linux_x86_64.whl" }
