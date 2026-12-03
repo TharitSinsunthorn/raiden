@@ -61,7 +61,7 @@ from raiden.robot.controller import RobotController
 
 # Cameras mounted upside-down: images are rotated 180° and extrinsics/
 # intrinsics are corrected to match the right-side-up frame.
-_FLIP_CAMERAS = {"right_wrist_camera"}
+_FLIP_CAMERAS: set = set()  # both wrist cameras are mounted upright
 
 # Maps wrist camera name → which follower arm drives its extrinsics.
 _WRIST_CAMERA_ARM: dict[str, str] = {

@@ -59,7 +59,7 @@ _SEQUENCE_NAME = "0000"
 _IMG_EXT = ".png"
 
 # Cameras whose images are physically mounted upside-down and need a 180° correction.
-_FLIP_CAMERAS = {"right_wrist_camera"}
+_FLIP_CAMERAS: set = set()  # both wrist cameras are mounted upright
 
 # Camera role → robot_data joint key.
 _ROLE_TO_JOINT_KEY: Dict[str, str] = {
